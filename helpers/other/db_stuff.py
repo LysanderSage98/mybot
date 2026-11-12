@@ -12,16 +12,19 @@ from typing import Union
 
 if __name__ == '__main__':
 	from helpers.other import make_sql as sql
+	DB_INSTANCE = "MyBot"
 	DATABASE = "../../data/MyBot_test.db"
-	import os
 	
 	try:
-		os.remove(DATABASE)
-		os.remove(DATABASE + "-journal")
+		import os
+		
+		# os.remove(DATABASE)
+		# os.remove(DATABASE + "-journal")
 	except FileNotFoundError:
 		pass
 
 else:
+	DB_INSTANCE = "MyBot"
 	DATABASE = "data/MyBot.db"
 	from . import make_sql as sql
 	
@@ -31,13 +34,13 @@ class Key(str):
 	__instances = {}
 	
 	def __new__(cls, data = ''):
-		instance = cls.__instances.get(data, None)
+		instance = cls.__instances.get(data, cls.__instances.get(f"[{data}]", None))
 		if instance is None:
 			cls.__instances[data] = instance = super().__new__(cls, data)
 		return instance
 	
 	def real(self):
-		if re.search(r"\d", self):
+		if "EL" in self and re.search(r"\d", self):
 			return self, "EL"
 		elif self.endswith("_LIST"):
 			return self, "LIST"
@@ -65,7 +68,7 @@ class SQLDataObj(dict):
 			val = el.__class__.mro()[-2].__name__.upper()  # let's hope "el" never is "object"... don't want to add another if check here
 
 			if isinstance(idx, int):
-				key = f"EL"
+				key = "EL"
 				k = Key(f"{key}_{val}")
 				d = SQLDataObj({k: value, Key("REFS_"): 0})
 				d.fixed = True
@@ -76,7 +79,7 @@ class SQLDataObj(dict):
 			elif isinstance(idx, str):
 				# v = SQLDataObj({f"EL": d})
 				# v.fixed = True
-				key = f"{idx}_{val}"
+				key = f"[{idx}_{val}]"
 		self.update({Key(key): value})
 		
 	def items(self):
@@ -246,7 +249,10 @@ class Table(sql.Table):
 		foreign = []
 		ret = []
 		for el in info.split(", "):
-			temp = el.split(" ", 1)
+			if not el.startswith("["):
+				temp = el.split(" ", 1)
+			else:
+				temp = re.search(r"(\[.*]) (.*)", el).groups()
 			if "REFERENCES" in (val := temp[1]) and "FOREIGN" not in temp:
 				temp2 = val.split()
 				temp = [temp[0], temp2[0]]
@@ -358,7 +364,9 @@ class Table(sql.Table):
 		thread_con.cur.execute(f"PRAGMA table_info({self._name})")
 		existing = [row[1] for row in thread_con.cur.fetchall()]
 		# ref = list(filter(lambda x: x[0] in existing, data))
-		new_data = list(filter(lambda x: x[0] not in existing, data))
+		new_data = list(filter(
+			lambda x: (x[0] if not (x[0].startswith("[") and x[0].endswith("]")) else x[0][1:-1]) not in existing,
+			data))
 		# print("existing", existing)
 		# print("ref", ref)
 		# print("new_data", new_data)
@@ -383,7 +391,7 @@ class Table(sql.Table):
 			elif isinstance(value, list):
 				raise RuntimeError("list value", value)
 			else:
-				stmt = f"ALTER TABLE {self._name} ADD {column} {getattr(sql.Datatypes, value.__class__.__name__)};"
+				stmt = f"ALTER TABLE {self._name} ADD {column} {getattr(sql.Datatypes, value.__class__.__name__)};"  # todo merge into one statement if no dicts or list as values exist
 				script += stmt
 				# print("stmt", stmt)
 				# thread_con.cur.execute(stmt)
@@ -478,8 +486,10 @@ class Table(sql.Table):
 						temp[new_key] = temp.pop(old_key)
 				info[key] = list(temp.keys())
 				data.update(temp)
-			elif "." in key:
+			elif "." in key and key != ".":
 				temp = key.split(".", 1)
+				if not temp[0] or not temp[1] or not cls.tables.get(temp[1]):
+					continue
 				data[temp[0]] = {temp[1]: data.pop(key)}
 		# print(data)
 
@@ -956,7 +966,7 @@ class Mongo:
 		try:
 			client = MongoClient(serverSelectionTimeoutMS = 5000)
 			client.admin.command("ping")
-			instance.__setattr__("db", client.get_database(name = "MyBot"))
+			instance.__setattr__("db", client.get_database(name = DB_INSTANCE))
 			instance.__setattr__("sql", sql_fallback)
 		# instance._update()
 		except errors.ConnectionFailure:
@@ -1009,7 +1019,12 @@ db = get_db()
 
 
 def test():
-	db.dump()
+	# db.dump()
+	coll = db.get_collection("MorseConversions")
+	coll2: Table = db.sql.get_collection("MorseConversions")
+	data = coll2.find()
+	[el.pop("id_") for el in data]
+	coll.insert_many(({"name": "encrypt", "data": data[0]}, {"name": "decrypt", "data": data[1]}))
 	# coll = db.sql.get_collection("test")
 	# coll.insert_one(
 	# 	{

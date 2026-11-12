@@ -64,6 +64,10 @@ class Markdown(str):
 		return f"### {s}"
 
 	@classmethod
+	def _footer(cls, s):
+		return f"-# {s}"
+
+	@classmethod
 	def _italic(cls, s):
 		return f"*{s}*"
 
@@ -134,6 +138,7 @@ class Markdown(str):
 	hb_ = _header_big
 	hm_ = _header_medium
 	hs_ = _header_small
+	ft_ = _footer
 	it_ = _italic
 	l1_ = _list_1
 	l2_ = _list_2
@@ -173,6 +178,10 @@ class Markdown(str):
 
 	def header_small(self):
 		self.s = self.hs_(self.s)
+		return self
+
+	def footer(self):
+		self.s = self.ft_(self.s)
 		return self
 
 	def italic(self):

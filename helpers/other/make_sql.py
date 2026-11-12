@@ -105,7 +105,7 @@ class Table:
 	def _add_datatype(self, name, datatype, primary_key):
 		if name.startswith("_"):
 			raise NameError("Name may not start with underscore")
-		elif ":" in name:
+		elif ":" in name and datatype != Datatypes.text:
 			temp = name.split(":")
 			name = temp[0]
 			datatype = (datatype, temp[1])

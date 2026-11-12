@@ -30,8 +30,6 @@ async def comparetime(data: Result):
 	location3: str
 	location2: str
 	"""
-	from helpers.other.utilities import Markdown
-
 	args = data.args
 	if not args:
 		data.error = data.bot.responder.emb_resp("Error", "No time or place(s) given!", "error")
@@ -76,29 +74,36 @@ async def comparetime(data: Result):
 				embed = data.bot.responder.emb_resp("Error", f"Invalid syntax, check {data.prefix}help comparetime!", "error")
 			else:
 				text = await resp.text()
-				html = bs4.BeautifulSoup(text, "html.parser")
-				info = html.find(attrs = {"class": "w90"})
-		
-				title = ''.join(info.find_all('h1')[0].strings)
-				embed = data.bot.responder.emb_resp(title, "", "success", url = url.replace(" ", "_"))
-				
-				print(t.timestamp())
-				desc = f"{Markdown.hb_('Difference between now and the requested time: ')}{Markdown.tr_(t.timestamp())}\n"
-				
-				if places:
-					append = Markdown.hm_('Comparison with the other places:')
-					n_places = info.find(attrs = {"class": "tbx leftfloat"}).find_all("h2")
-					for pl in n_places:
-						loc_info = list(pl.strings)
-						name = loc_info.pop(0)
-						if name not in title:
-							value = f'{Markdown.cb_("".join(loc_info))}'
-							embed.add_field(name = name, value = value)
-				
-				else:
-					append = ""
-				
-				embed.description = desc + append
+				embed = await fill_embed(data, places, t, text, url)
 	
 	to_send = {"embed": embed}
 	return data, to_send
+
+
+async def fill_embed(data, places, t, text, url):
+	from helpers.other.utilities import Markdown
+	
+	html = bs4.BeautifulSoup(text, "html.parser")
+	info = html.find(attrs = {"class": "w90"})
+
+	title = ''.join(info.find_all('h1')[0].strings)
+	embed = data.bot.responder.emb_resp(title, "", "success", url = url.replace(" ", "_"))
+	
+	print(t.timestamp())
+	desc = f"{Markdown.hb_('Difference between now and the requested time: ')}{Markdown.tr_(t.timestamp())}\n"
+	
+	if places:
+		append = Markdown.hm_('Comparison with the other places:')
+		n_places = info.find(attrs = {"class": "tbx leftfloat"}).find_all("h2")
+		for pl in n_places:
+			loc_info = list(pl.strings)
+			name = loc_info.pop(0)
+			if name not in title:
+				value = f'{Markdown.cb_("".join(loc_info))}'
+				embed.add_field(name = name, value = value)
+	
+	else:
+		append = ""
+	
+	embed.description = desc + append
+	return embed
