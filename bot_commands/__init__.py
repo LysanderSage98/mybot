@@ -27,7 +27,7 @@ class Result:
 		self.message: discord.Message | discord.Interaction = message
 		self.command: str
 		self.function: typing.Coroutine
-		self.args: dict
+		self.args: dict[str, typing.Any] = {}
 		self.error: str
 		self.user: tuple[discord.User, helpers.other.permissions.PermHierarchy]
 		self.prefix: str
@@ -62,7 +62,7 @@ def import_cmds(cmds: list = None):
 				None,
 				map(
 					lambda x: x.rsplit(".", 1)[0] if "__" not in x else None,
-					os.listdir("./bot_commands")
+					sorted(os.listdir("./bot_commands"))
 				)
 			)
 		)

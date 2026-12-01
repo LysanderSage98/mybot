@@ -13,7 +13,7 @@ class Datatypes:
 	character_varying = (lambda x: f"VARCHAR({x if x and isinstance(x, int) else 80})")
 	date = "DATE"
 	decimal = (lambda x = 0, y = 0: f"DECIMAL({f'{abs(x)}, {abs(y)}' if isinstance(x, int) and y and isinstance(y, int) else f'{abs(x) if isinstance(x, int) else 0}'})")
-	float = (lambda x: f"FLOAT{f'({x})' if x and isinstance(x, int) else ''}")
+	float = (lambda x = None: f"FLOAT{f'({x})' if x and isinstance(x, int) else ''}")
 	int = "INT4"
 	int2 = "INT2"
 	int4 = int

@@ -1,17 +1,11 @@
+import faulthandler
 import discord
 import threading
 import pathlib
 from helpers.other import responder
 from modules import bot, music, gui
 
-# modules = ([], [])
-
-# for f in os.listdir("."):
-# 	f = pathlib.Path(f)
-# 	if f.is_dir():
-# 		modules[1].append(f.name)
-# 	elif f.stem == "py":
-# 		modules[0].append(f.name)
+faulthandler.enable()
 
 
 class Holder:

@@ -19,7 +19,7 @@ time_formats = {
 
 @Permissions.register_command("", slash_args = {
 	"arg0": typing.Literal['time_date', 'time', 'date'], "value": str,
-	"location1": str, "location3": typing.Optional[str], "location2": typing.Optional[str]})
+	"location1": str, "location2": typing.Optional[str], "location3": typing.Optional[str]})
 async def comparetime(data: Result):
 	"""Compare times between locations.
 	``````py
@@ -27,8 +27,8 @@ async def comparetime(data: Result):
 	value: str
 		value for arg0
 	location1: str
-	location3: str
 	location2: str
+	location3: str
 	"""
 	args = data.args
 	if not args:

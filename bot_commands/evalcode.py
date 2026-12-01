@@ -1,3 +1,5 @@
+import ast
+import asyncio
 import contextlib
 import discord
 import io
@@ -6,6 +8,15 @@ import re
 from helpers.other.permissions import Permissions
 
 from . import Result
+
+
+async def execute(content, g, l):
+	code = compile(content, __file__, "exec", flags = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+	result = eval(code, g, l)
+
+	if asyncio.iscoroutine(result):
+		return await result
+	return result
 
 
 @Permissions.register_command("owner")
@@ -20,7 +31,7 @@ async def evalcode(data: Result):
 	x = io.StringIO()
 	try:
 		with contextlib.redirect_stdout(x):
-			exec(content, globals(), locals())
+			await execute(content, globals(), locals())
 		if x.getvalue():
 			mapping = enumerate(x.getvalue().split("\n"))
 			mapping = list(mapping)[:-1]

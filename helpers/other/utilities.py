@@ -98,6 +98,8 @@ class Markdown(str):
 
 	@classmethod
 	def __time(cls, s):
+		if isinstance(s, datetime.datetime):
+			s = s.timestamp()
 		assert isinstance(s, int) or isinstance(s, float)
 		return f"<t:{int(s)}"
 	

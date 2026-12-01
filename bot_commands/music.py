@@ -1,14 +1,17 @@
 import asyncio.exceptions
+import discord
+import hashlib
 import inspect
 import math
+import re
 import sys
 import traceback
-
-import discord
 import typing
-import re
+
+import itertools
 
 import helpers.other.utilities as u
+from helpers.other.responder import Responder
 
 from . import Result, music_instances, youtube
 from datetime import timedelta
@@ -16,7 +19,7 @@ from helpers.other.permissions import Permissions, db
 from modules import music as m
 
 
-def get_instance(channel, bot, vc, author):
+def get_instance(channel, bot, vc: discord.VoiceChannel|None, author):
 	if not vc:
 		return None
 	_id = vc.id
@@ -48,12 +51,46 @@ class MusicCommands:
 		self.voice_client: discord.VoiceClient = ...
 
 	async def _try_join(self):
-		if self.voice_client == Ellipsis or self.voice_client.channel != self.vc:
-			print("Connecting")
-			self.voice_client = await self.vc.connect(cls = m.VoiceClientCopy)
-			print("Connected as", self.voice_client)
-			embed = self.bot.responder.emb_resp("Joining", self.vc.mention, "info")
-			return embed
+		if self.voice_client != Ellipsis and self.voice_client.channel == self.vc:
+			return None
+
+		print("Connecting")
+		self.voice_client = await self.vc.connect(cls = m.VoiceClientCopy)
+
+		original = self.voice_client._get_voice_packet
+		def debug_voice_packet(data):
+			conn = self.voice_client._connection
+			# print("Connected:", self.voice_client.is_connected())
+			# print("Playing:", self.voice_client.is_playing())
+			print("Encryption mode:", self.voice_client.mode)
+			print("Encoder", self.voice_client.encoder)
+			# print("Voice privacy code:", self.voice_client.voice_privacy_code)
+			# print("Opus loaded:", discord.opus.is_loaded())
+			print("DAVE session:", conn.dave_session)
+			print("Can encrypt:", conn.can_encrypt)
+			print("DAVE protocol:", conn.dave_protocol_version)
+			if conn.dave_session:
+				print("DAVE status", conn.dave_session.status)
+				print("DAVE version", conn.dave_session.protocol_version)
+			# print("\n--- OUTGOING VOICE PACKET ---")
+			# print("Input length:", len(data))
+			# print("Input first 16 bytes:", data[:16].hex())
+			packet = original(data)
+			# print("Output length:", len(packet))
+			# print("Output RTP header:", packet[:12].hex())
+			# print("Secret key length:", len(self.voice_client.secret_key))
+			# print(
+			# 	"Secret key fingerprint:",
+			# 	hashlib.sha256(bytes(self.voice_client.secret_key)).hexdigest()[:16]
+			# )
+			return packet
+		# self.voice_client._get_voice_packet = debug_voice_packet
+
+		if not self.voice_client.is_connected():
+			raise RuntimeError("Couldn't connect!")
+		print("Connected as", self.voice_client)
+		embed = self.bot.responder.emb_resp("Joined", self.vc.mention, "info")
+		return embed
 
 	async def call_func(self, func: str, msg = None, **kwargs):
 		try:
@@ -79,13 +116,15 @@ class MusicCommands:
 			" ".join(list(kwargs.values())[1:]) if not kwargs.get("arg0") else ""
 		)
 		playlist_arg = re.search("--(.*)", search)
+		print(playlist_arg)
 		if playlist_arg:
 			playlist_name = playlist_arg.group(1)
 			search = re.sub(playlist_arg.group(), "", search)
 		else:
 			playlist_name = ""
 
-		numbers = re.findall(r"\d+", search)
+		print(search)
+		numbers = re.findall(r"-?\d+", search)
 		if len(numbers) in (2, 3):
 			number = slice(*[int(x) for x in numbers])
 		elif numbers:
@@ -443,7 +482,7 @@ class MusicCommands:
 					}, {
 						"$addToSet": {
 							"songs": {
-								"$each": [(item["link"], item["title"]) for item in all_items]
+								"$each": [(item["link"], item["title"], item["duration"].seconds) for item in all_items]
 							}
 						}
 					}, upsert = True
@@ -541,10 +580,13 @@ class MusicCommands:
 	async def seek(self, *, msg = None, **kwargs):
 		amount = int(kwargs.get("seek", kwargs.get("1", 0)))
 		m.Player.get_player(self.channel.guild.id).seek(amount)
-		await msg.delete()
+		if isinstance(msg, discord.Interaction):
+			await msg.delete_original_response()
+		else:
+			await msg.delete()
 
 	async def skip(self, **kwargs):
-		amount = kwargs.get("skip", kwargs.get("1"))
+		amount: str|int = kwargs.get("skip", kwargs.get("1", ""))
 		if not amount:
 			self.voice_client.stop()
 			return self.bot.responder.emb_resp("Skipped 1 song!")
@@ -552,7 +594,7 @@ class MusicCommands:
 		try:
 			amount = int(amount)
 		except ValueError:
-			pass
+			amount = " ".join(itertools.islice(kwargs.values(), 1, None))
 
 		res = m.Player.skip(self.channel.guild.id, amount)
 		if not res:
@@ -721,7 +763,7 @@ async def music(data: Result):
 	author: discord.Member |discord.User = data.user[0]
 	args: dict[str | int, typing.Any] = data.args
 
-	vc: discord.VoiceChannel = getattr(author.voice, "channel", None)
+	vc: discord.VoiceChannel|None = getattr(author.voice, "channel", None)
 	func = args.get("arg0", args.get("0", ""))
 	music_commands = get_instance(channel = channel, bot = bot, vc = vc, author = author)
 	

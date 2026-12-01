@@ -1,4 +1,4 @@
-from helpers.other.permissions import Permissions
+from helpers.other.permissions import Permissions, db
 
 
 @Permissions.register_command("owner")
@@ -10,4 +10,5 @@ async def stop(data):
 		await data.bot.music.stop(full = True)
 	data.bot.status_changer.stop()
 	await data.bot.close()
+	# db.db.dump()
 	return data

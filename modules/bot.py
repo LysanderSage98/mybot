@@ -102,7 +102,6 @@ class Bot(discord.Client):
 		await events.smallStuff.voice_state_handler(member, before, after, self)
 
 	async def sync_app_commands(self, guild: discord.Guild = None):
-		# await self.cmd_tree.sync(guild = self.get_guild(465572225173684225))
 		await self.cmd_tree.sync(guild = guild)
 
 	async def grow_app_commands(self, guild: discord.Guild = None):

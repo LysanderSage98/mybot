@@ -36,7 +36,7 @@ async def morsecodetranslation(data: Result):
 		
 		if text and any(filter(lambda part: part in decrypt, text)):
 			sub = "(" + " )|(".join(decrypt.keys()) + " )"
-			sub = sub.replace(".", "\.")
+			sub = sub.replace(".", r"\.")
 			enc = False
 		else:
 			keys = list(encrypt.keys())

@@ -83,7 +83,7 @@ class CollectionAccess:
 
 @_GetItem
 class Collection:
-	__all = {}
+	__all: dict[str, "Collection"] = {}
 
 	def __new__(cls, name, data):
 		instance = super().__new__(cls)

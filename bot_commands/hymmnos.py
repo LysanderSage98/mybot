@@ -28,12 +28,11 @@ def get_text_dimensions(text_string, _font, lines = 1):  # https://levelup.gitco
 	ascent, descent = _font.getmetrics()
 	print(ascent, descent)
 	
-	text_width = _font.getmask(text_string).getbbox()[2]
-	print(text_width)
-	text_height = _font.getmask(text_string).getbbox()[3] + descent
-	print(text_height)
-	
-	return text_width, (text_height - descent * (lines - 1)) * lines
+	_, _, text_width, text_height = _font.getmask(text_string).getbbox()
+	text_height += descent
+	# print(text_width, text_height)
+
+	return text_width, text_height
 
 
 @Permissions.register_command("", slash_args = {"text": str})
@@ -46,13 +45,23 @@ async def hymmnos(data: Result):
 	print(content)
 	lines = content.split("\n")
 	count = len(lines)
-	longest = max(lines, key = lambda x: len(x))
+	longest = max(lines, key = lambda x: font.getlength(x))
 	
 	width, height = get_text_dimensions(longest, font, count)
-	im = Image.new("L", (width, (height + 10) * count), 255)
+	width += 20
+	height *= count
+	print(width, height)
+	im = Image.new("L", (width, height), 255)
 	draw = ImageDraw.Draw(im)
-	draw.text((0, 0), content, font = font, fill = 0)
-	im = im.crop((0, 0, width, height + (10 if count == 1 else -10)))
+	kwargs = {
+		"xy": (width / 2, height / 2),
+		"text": content,
+		"anchor": "mm",
+		"font": font
+	}
+	draw.text(**kwargs, fill = 0)
+	bbox = draw.multiline_textbbox(**kwargs)
+	im = im.crop(bbox)
 	file = make_temp_file(im, "PNG", "hymmnos.png")
 
 	to_send = {"file": file}

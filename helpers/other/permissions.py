@@ -250,14 +250,14 @@ class Permissions:
 				func = commands.get(cmd.get("name")) if cmd else None
 			result = self.__class__.result_object(bot, message)
 			result.command = command_args[0]
-			result.args = {str(x): y for x, y in enumerate(command_args[1:])}
+			args = command_args[1:]
 			result.prefix = prefix
 			if func:
 				print("func data in permissions.check:", func)
 				result.function = func[0]
 				req_perm = func[1]
 				if guild_settings:
-					overwrites_for_cmd = guild_settings.get(command_args[0])
+					overwrites_for_cmd = guild_settings.get(result.command)
 					if overwrites_for_cmd:
 						print("perm overwrites_for_cmd", overwrites_for_cmd)
 
@@ -265,5 +265,16 @@ class Permissions:
 				result.user = (message.author, has_perm)
 				if has_perm < req_perm:
 					result.error = "Missing permission " + str(req_perm)
+				replaceable_params = []
+				for k, v in func[2].items():
+					if getattr(v, "__args__", [""])[0] == bool:
+						replaceable_params.append(k)
+				for param in replaceable_params:
+					idx = args.__contains__(param) and args.index(param)
+					if idx is False:  # idx could be 0
+						continue
+					result.args[param] = True
+					args.pop(idx)
+			result.args.update({str(x): y for x, y in enumerate(args)})
 			result.valid = True
 			return result

@@ -7,19 +7,18 @@ import typing
 
 import pymongo.database
 from pymongo import MongoClient, errors
-from typing import Union
-
+from typing import Union, Any, Self
 
 if __name__ == '__main__':
 	from helpers.other import make_sql as sql
 	DB_INSTANCE = "MyBot"
-	DATABASE = "../../data/MyBot_test.db"
+	DATABASE = "data/MyBot_test.db"
 	
 	try:
 		import os
 		
-		# os.remove(DATABASE)
-		# os.remove(DATABASE + "-journal")
+		os.remove(DATABASE)
+		os.remove(DATABASE + "-journal")
 	except FileNotFoundError:
 		pass
 
@@ -30,24 +29,31 @@ else:
 	
 
 class Key(str):
-	
+
 	__instances = {}
-	
+	key_pattern = re.compile(r"(EL_(?P<num>\d+))|(\[(?P<lis>.*)_LIST])|(\[(?P<dic>.*)_DICT])")
+
 	def __new__(cls, data = ''):
 		instance = cls.__instances.get(data, cls.__instances.get(f"[{data}]", None))
 		if instance is None:
 			cls.__instances[data] = instance = super().__new__(cls, data)
 		return instance
-	
+
 	def real(self):
-		if "EL" in self and re.search(r"\d", self):
-			return self, "EL"
-		elif self.endswith("_LIST"):
-			return self, "LIST"
-		elif self.endswith("_DICT"):
-			return self, self.rsplit("_", 1)[0]
-		else:
-			return self, self
+		m = self.key_pattern.match(self)
+		if not m:
+			return self, self, self.strip("[]")
+
+		k, v = next(filter(lambda kv: kv[1] is not None, m.groupdict().items()), [None, None])
+		match k:
+			case "num":
+				return self, "EL", int(v)
+			case "lis":
+				return self, "LIST", v
+			case "dic":
+				return self, f"{v}_nestedTable", v
+			case _:
+				raise RuntimeError(f"Unmatchable key '{self}'!")
 
 
 class SQLDataObj(dict):
@@ -61,26 +67,32 @@ class SQLDataObj(dict):
 		super().__init__(temp)
 		self.fixed = False
 		self.internal = {}
+		self.key_mapping = {}
 		
-	def __setitem__(self, key, value):
+	def __setitem__(self, key: str | tuple[int | str, typing.Any], value):
 		if isinstance(key, tuple):
 			idx, el = key
 			val = el.__class__.mro()[-2].__name__.upper()  # let's hope "el" never is "object"... don't want to add another if check here
 
 			if isinstance(idx, int):
-				key = "EL"
-				k = Key(f"{key}_{val}")
+				fixed_key = "EL"
+				k = Key(f"{fixed_key}_{val}")
 				d = SQLDataObj({k: value, Key("REFS_"): 0})
 				d.fixed = True
-				temp = self.internal.get(key, [])
-				k = Key(f"{key}_{idx}")
+				temp = self.internal.get(fixed_key, [])
+				k = Key(f"{fixed_key}_{idx}")
 				temp.append((k, d))
-				self.internal[key] = temp
+				self.internal[fixed_key] = temp
 			elif isinstance(idx, str):
 				# v = SQLDataObj({f"EL": d})
 				# v.fixed = True
-				key = f"[{idx}_{val}]"
-		self.update({Key(key): value})
+				fixed_key = f"[{idx}_{val}]"
+			else:
+				raise RuntimeError(f"Unhandled type {type(idx)}")
+			self.key_mapping[idx] = fixed_key
+		else:
+			fixed_key = key
+		self.update({Key(fixed_key): value})
 		
 	def items(self):
 		ret = {}
@@ -109,6 +121,7 @@ class SQLDataObj(dict):
 		ret = SQLDataObj(self)
 		ret.fixed = self.fixed
 		ret.internal = self.internal
+		ret.key_mapping = self.key_mapping
 		return ret
 
 
@@ -188,7 +201,7 @@ class Table(sql.Table):
 	def __hash__(self):
 		return hash("Table" + self._name)
 
-	def __new__(cls, data, from_schema = False):
+	def __new__(cls, data: str, from_schema = False):
 		if from_schema:
 			name, columns, foreign_keys = cls.from_schema(data)
 			new_data = {
@@ -239,7 +252,7 @@ class Table(sql.Table):
 		return str(self) == str(other)
 
 	@classmethod
-	def from_schema(cls, data):
+	def from_schema(cls, data: str):
 		# print(data)
 		data = data.replace("CREATE TABLE ", "")
 		name = re.search("[A-Za-z_0-9]+", data).group()
@@ -276,79 +289,25 @@ class Table(sql.Table):
 		return super().__getattribute__(item)
 
 	def rec_table(self, thread_con, data):
-		# print("data", data)
-		# set_primary = True
 		func = (lambda x: "put_" + x.__class__.__name__.lower())
 		for column_orig, value in data:
-			# idx = ""
-			# kind = ""
 			if column_orig in self._columns:
 				continue
-			# if "_" in column and not isinstance(value, dict):
-			# 	_db, key = column.split("_")
-			# 	table_name = f"{_db.capitalize()}_{self._name}"
-			# 	table = Table(table_name)
-			# 	print("recreating table", table_name)
-			# 	table.rec_table(thread_con, [(key, value)])
-			# 	if "counting_id" not in self.__dir__():
-			# 		self.put_serial("counting_id", set_primary)
-			# 		set_primary = False
-			# 	getattr(self, func(value))(column)
-			# 	self.set_foreign_key(column, f"{table._name}({key})")
-
-			# elif "_" in column and isinstance(value, dict):
-			# 	table_name = "_".join(map(lambda x: x.capitalize(), column.split("_")))
-			# 	table: Table = SQL.get_instance().get_collection(table_name)
-			# 	print("updating table", table_name)
-			# 	table.update_table(thread_con, list(value.items()))
 
 			if isinstance(value, dict):
 				pass
-				# sub_data = list(value.items())
-				# if not table:
-				# 	table: Table = Table(column)
-				# 	# print("recreating table", column)
-				# 	table.put_int("id_", True)
-				# 	table.rec_table(thread_con, sub_data)
-				# print(table)
-				# else:  # todo: something, i guess
-				# 	table
-				
-				# print(table)
-				# thread_con.cur.execute(str(table))
 			elif isinstance(value, list):
 				pass
-				# if not table:
-				# 	table = Table(column)
-				# 	table.put_int("id_", True)
-				# 	new_data = map(lambda x: ("EL_" + str(x[0]), x[1]), enumerate(value))
-				# 	table.rec_table(thread_con, new_data)
 			else:
-				# if column_orig.startswith("EL"):
-				# 	column, idx, kind = column_orig.split("_")
-				# 	table: Table = SQL.get_instance().get_collection(column)
-				# 	table.put_int(column + f"_{kind}")
-				# 	table.set_foreign_key(column + f"_{kind}", f"{column}(id_)")
-				# 	continue
 				getattr(self, func(value))(column_orig)
 				continue
 			
-			column_orig, column = column_orig.real()
-			# if re.search(r"\d", column_orig):  # column_orig.startswith("EL"):
-			# 	column = "EL"
-				# column, idx, kind = column_orig.split("_")
-				# idx = "_" + idx
-			# elif column_orig.endswith("_LIST"):
-			# 	column_orig, column = column_orig.rsplit("_", 1)
-			# else:
-			# 	column = column_orig
-			SQL.get_instance().get_collection(column)
-			self.put_int(column_orig)
-			self.set_foreign_key(column_orig, f"{column}(id_)")
-			# if kind:
-			# 	kind = "_" + kind
-			# 	table.put_int(column + kind)
-			# 	table.set_foreign_key(column + kind, f"{column}(id_)")
+			column, foreign_table, _ = column_orig.real()
+
+			SQL.get_instance().get_collection(foreign_table)
+			self.put_int(column)
+			self.set_foreign_key(column, f"{foreign_table}(id_)")
+
 
 		# SQL.get_instance().update_tables()
 		try:
@@ -378,7 +337,7 @@ class Table(sql.Table):
 				# 	col = "EL"
 				# else:
 				# 	col = column
-				column, col = column.real()
+				column, col, more = column.real()
 				SQL.get_instance().get_collection(col)
 				# print(table)
 				# ret = table.insert_one(value)
@@ -391,7 +350,10 @@ class Table(sql.Table):
 			elif isinstance(value, list):
 				raise RuntimeError("list value", value)
 			else:
-				stmt = f"ALTER TABLE {self._name} ADD {column} {getattr(sql.Datatypes, value.__class__.__name__)};"  # todo merge into one statement if no dicts or list as values exist
+				_type = getattr(sql.Datatypes, value.__class__.__name__)
+				if isinstance(_type, typing.Callable):
+					_type = _type()
+				stmt = f"ALTER TABLE {self._name} ADD {column} {_type};"  # todo merge into one statement if no dicts or list as values exist
 				script += stmt
 				# print("stmt", stmt)
 				# thread_con.cur.execute(stmt)
@@ -401,15 +363,15 @@ class Table(sql.Table):
 		SQL.update_tables()
 		return self
 
-	def check_and_fix_integrity(self, thread_con, stmt, data, other = True, where = None):
-		if where is None:
-			where = []
+	def check_and_fix_integrity(self, thread_con, stmt, data, upsert = True, params = None):
+		if params is None:
+			params = []
 		try:
 			# print(stmt)
-			thread_con.cur.execute(stmt, where)
+			thread_con.cur.execute(stmt, params)
 
 		except sqlite3.OperationalError as e:
-			if "no such column" in str(e) and other:
+			if "no such column" in str(e) and upsert:
 				if len(self._columns) == 1:
 					# print(f"recreating table {self._name}")
 					thread_con.cur.execute(f"DROP TABLE {self._name};")
@@ -420,7 +382,7 @@ class Table(sql.Table):
 					self.update_table(thread_con, data)
 					# thread_con.cur.execute(stmt)
 				# print(self)
-			elif "no such table" in str(e) and other:
+			elif "no such table" in str(e) and upsert:
 				self.rec_table(thread_con, data)
 			else:
 				raise e
@@ -474,10 +436,9 @@ class Table(sql.Table):
 
 	@classmethod
 	def fix_dict(cls, data: dict, info, extra = None):
+		data = typing.cast(SQLDataObj, data)
 		data.pop("_id", None)
 		for key, val in list(data.items()):
-			# if key == "id_":
-			# 	raise RuntimeError("Using 'id_' as key will drop and recreate the currently used table!!")
 			if key.startswith("$"):
 				temp = data.pop(key)
 				if key in ARRAY_OPS:
@@ -485,7 +446,8 @@ class Table(sql.Table):
 						new_key = old_key if "_LIST" in old_key else f"{old_key}_LIST"
 						temp[new_key] = temp.pop(old_key)
 				info[key] = list(temp.keys())
-				data.update(temp)
+				data.update(temp.items())
+				data.key_mapping.update(temp.key_mapping)
 			elif "." in key and key != ".":
 				temp = key.split(".", 1)
 				if not temp[0] or not temp[1] or not cls.tables.get(temp[1]):
@@ -494,9 +456,7 @@ class Table(sql.Table):
 		# print(data)
 
 		for key, val in list(data.items()):
-			# if key == "id_":
-			# 	raise RuntimeError("Using 'id_' as key will drop and recreate the currently used table!!")
-			if type(val) in (tuple, set):
+			if isinstance(val, (tuple, set)):
 				raise TypeError(f"{type(val)} not supported!")
 			elif isinstance(val, dict):
 				if isinstance(val, SQLDataObj) and val.fixed:
@@ -507,25 +467,18 @@ class Table(sql.Table):
 				res.fixed = True
 				d = True
 			elif isinstance(val, list):
-				# if "_LIST" not in key:
 				data.pop(key)
 				for k, lis in info.items():
 					if key in lis:
-						info[k][info[k].index(key)] = key  # + "_LIST"
-				# key = key + "_LIST"
+						info[k][info[k].index(key)] = key
 				res = cls.fix_list(val, info)
 				res.fixed = True
-				# else:
-				# 	res = val
 				d = True
 			elif val is None and key != "id_":
 				res = "None"
 				d = False
 			else:
-				# el = SQLDataObj({})
-				# el[(key, val)] = val
 				data.pop(key)
-				# data[(key, val)] = val
 				res = val
 				d = False
 
@@ -546,7 +499,7 @@ class Table(sql.Table):
 			args = list(args)
 			for idx, el in enumerate(args):
 				if isinstance(el, dict):
-					if (isinstance(el, SQLDataObj) and el.fixed) or "id_" in el or "rowid" in el:
+					if (isinstance(el, SQLDataObj) and el.fixed) or "id_" in el:
 						continue
 					el = SQLDataObj(el)
 					Table.fix_dict(el, info)
@@ -555,7 +508,8 @@ class Table(sql.Table):
 			# if kwargs:
 			if info:
 				kwargs.update({"info": info})
-			return func(*args, **kwargs)
+			ret = func(*args, **kwargs)
+			return ret
 		return wrapper
 
 	@classmethod
@@ -587,19 +541,17 @@ class Table(sql.Table):
 		self,
 		where: dict,
 		data: dict,
-		info: dict[str, list[str]],
+		info: dict[str, list[str]]|None = None,
 		upsert = False
 	):
+		data = typing.cast(SQLDataObj, data)
+		if not info:
+			info = {}
 		thread_con = update_connection()
-		# keys = list(data.keys())
-		# print(keys)
 		where = list(zip(*where.items()))
 		where_stmt = f"WHERE {'=? and '.join(where[0])}=?" if where else ""
 		find = f"SELECT * FROM {self._name} {where_stmt};"
-		# print(find)
-		# raise RuntimeError("test done")
 		self.check_and_fix_integrity(thread_con, find, data.items(), upsert, where[1] if where else [])
-		# thread_con.cur.execute(find, where[1] if where else [])
 		res = thread_con.cur.fetchone()
 		if not res:
 			if not upsert:
@@ -608,32 +560,28 @@ class Table(sql.Table):
 				return self.insert_one(data)
 		else:
 			res = dict(res)
-		to_set = "=?,".join(info['$set']) + "=?" if info.get("$set") else ""
+		_set = info.get("$set", [])
+		to_set = "=?,".join([data.key_mapping.get(k, k) for k in _set]) + "=?" if _set else ""
 
-		for el in info.get("$setOnInsert") or []:
+		for el in [data.key_mapping.get(k, "") for k in info.get("$setOnInsert", [])]:
 			data.pop(el)
 		if to_set:
 			stmt = f"UPDATE {self._name} SET {to_set} {where_stmt}"
-			# print("prepare", stmt)
 			values = []
 			update = []
 			for key, value in data.items():
 				if isinstance(value, dict):
-					# if re.search(r"\d", key):
-					# 	col_key = "EL"
-					# else:
-					# 	col_key = key
-					key, col_key = key.real()
+					key, col_key, more = key.real()
 					table: Table = SQL.get_instance().get_collection(col_key)
 					temp = table.find_one(value)
+					val = res.get(key.strip("[]"))
 					if not temp:
 						value.pop("REFS_")
-						table.update_one({"rowid": res.get(key)}, {"$set": value}, upsert = True)
-						to_append = res.get(key)
-					else:
-						to_append = temp.get("id_")
-						
-						table.inc_refs(value)
+						table.update_one({"id_": val}, {"$set": value}, upsert = True)
+						to_append = val
+					elif (to_append := temp.get("id_")) != val:
+						table.inc_refs({"id_": to_append})
+
 				elif isinstance(value, list):
 					raise RuntimeError(value)
 				else:
@@ -670,12 +618,8 @@ class Table(sql.Table):
 		values = []
 		for key, val in data.items():
 			if isinstance(val, dict):
-				# if re.search(r"\d", key):
-				# 	col_key = "EL"
-				# else:
-				# 	col_key = key
-				key, col_key = key.real()
-				table: Table = SQL.get_instance().get_collection(col_key)
+				column, foreign_table, more = key.real()
+				table: Table = SQL.get_instance().get_collection(foreign_table)
 				if not (check := table.find_one(val)):
 					res = table.insert_one(val)
 				else:
@@ -695,7 +639,7 @@ class Table(sql.Table):
 		stmt = f"INSERT INTO {self._name}({','.join(data.keys())}) VALUES({','.join(['?'] * len(values))});"
 		ret = thread_con.cur.execute(stmt, values)
 		thread_con.commit()
-		temp = self.find_one({"rowid": ret.lastrowid}, {"id_": True})
+		temp = self.find_one({"id_": ret.lastrowid}, {"id_": True})
 		ret = temp["id_"]
 		return ret
 
@@ -731,19 +675,15 @@ class Table(sql.Table):
 		# print("="*50 + f"\ntrying to find {_filter} in {self._name}\n" + "="*50)
 		if not _filter:
 			thread_con.cur.execute(f"SELECT * from {self._name};")
-			results = [SQLDataObj(dict(r)) for r in thread_con.cur.fetchall()][:limit]
+			results = [SQLDataObj(dict(r)) for r in thread_con.cur.fetchall()[:limit]]
 		else:
 
 			# print(_filter, _projection, limit)
 			search = {}
 			for key, val in list(_filter.items()):
 				if isinstance(val, dict):
-					# if re.search(r"\d", key):
-					# 	col_key = "EL"
-					# else:
-					# 	col_key = key
-					key, col_key = key.real()
-					table = SQL.get_instance().get_collection(col_key)
+					key, foreign_table, more = key.real()
+					table = SQL.get_instance().get_collection(foreign_table)
 					val = table.find_one(val, {"id_": True})
 					val = val["id_"] if val else ''
 				if val is not None:
@@ -759,9 +699,9 @@ class Table(sql.Table):
 			where = list(zip(*search.items()))
 			where_stmt = f"WHERE {'=? and '.join(where[0])}=?" if where else ""
 			stmt = f"SELECT * FROM {self._name} {where_stmt};"
-			self.check_and_fix_integrity(thread_con, stmt, orig_data, where = where[1] if where else [])
-			temp = thread_con.cur.fetchall()
-			results = [SQLDataObj(dict(r)) for r in temp][:limit]
+			self.check_and_fix_integrity(thread_con, stmt, orig_data, params = where[1] if where else [])
+			temp = thread_con.cur.fetchall()[:limit]
+			results = [SQLDataObj(dict(r)) for r in temp]
 		# print("results of find", results)
 		if clear_refs:
 			results = list(filter(lambda x: not x.get("REFS_"), results))
@@ -775,7 +715,7 @@ class Table(sql.Table):
 					# 	col_key = "EL"
 					# else:
 					# 	col_key = key
-					key, col_key = key.real()
+					key, col_key, more = key.real()
 					table: Table = SQL.get_instance().get_collection(col_key)
 					if table:
 						res = table.find_one({"id_": val}, _projection)
@@ -783,7 +723,8 @@ class Table(sql.Table):
 							res.pop("id_")
 							res.pop("REFS_", None)
 						# for result in results:
-						temp_res[key] = res.get(col_key, res) or val
+						t = res.get(col_key, res)
+						temp_res[key] = "None" if t is None else t
 				# print("results of find after adapting dict", results)
 		for result in results:
 			if _projection:
@@ -793,7 +734,7 @@ class Table(sql.Table):
 			for key, val in list(result.items()):
 				if val is None:
 					result.pop(key)
-				elif key.endswith("_LIST"):
+				elif key.strip("[]").endswith("_LIST"):
 					result.pop(key)
 					if isinstance(val, dict):
 						if test := val.get("__SINGLE_ELEMENT__"):
@@ -807,16 +748,16 @@ class Table(sql.Table):
 						if hasattr(val, "values"):
 							val = list(val.values())
 						else:
-							result[key] = val
 							val = []
-					key = key[:-len("_LIST")]
+					key = key.strip("[]")[:-len("_LIST")]
 					result[key] = val
-				elif val == "None":
-					result[key] = None
-				elif not key.endswith("_") and ((temp := key.real()) and temp[0] == temp[1] or key.endswith("_DICT")):
+				elif not key.endswith("_") and ((temp := key.real()) and temp[0] == temp[1] or key.strip("[]").endswith("_DICT")):
 					result.pop(key)
-					key = key.rsplit("_", 1)[0]
+					key = key.strip("[]").rsplit("_", 1)[0]
 					result[key] = val
+				if val == "None":
+					result[key] = None
+
 		# print("results after projection applied", results)
 		return results
 
@@ -865,11 +806,7 @@ class Table(sql.Table):
 		values = []
 		for key, val in _filter.items():
 			if isinstance(val, dict):
-				# if re.search(r"\d", key):
-				# 	col_key = "EL"
-				# else:
-				# 	col_key = key
-				key, col_key = key.real()
+				key, col_key, more = key.real()
 				table: Table = SQL.get_instance().get_collection(col_key)
 				if table:
 					temp = table.find_one(val)
@@ -968,17 +905,26 @@ class Mongo:
 			client.admin.command("ping")
 			instance.__setattr__("db", client.get_database(name = DB_INSTANCE))
 			instance.__setattr__("sql", sql_fallback)
-		# instance._update()
+			instance._update()
 		except errors.ConnectionFailure:
 			print("mongodb connection failure, using SQL")
 			instance.__setattr__("db", sql_fallback)
 		# instance = super().__new__(cls, sql)
 		return instance
 
+	def _update(self):
+		if not isinstance(self.db, pymongo.database.Database):
+			return
+		for table in self.sql.tables.values():
+			print(table)
+			print("\t", table.find())
+
 	def __getattr__(self, item):
 		return getattr(self.db, item)
-	
+
 	def dump(self):
+		if not isinstance(self.db, pymongo.database.Database):
+			return
 		for coll in self.list_collection_names():
 			print(coll)
 			t: Table = SQL.get_instance().get_collection(coll)
@@ -1018,26 +964,39 @@ def get_db() -> pymongo.database.Database:
 db = get_db()
 
 
-def test():
+def main(_db):
 	# db.dump()
-	coll = db.get_collection("MorseConversions")
-	coll2: Table = db.sql.get_collection("MorseConversions")
-	data = coll2.find()
-	[el.pop("id_") for el in data]
-	coll.insert_many(({"name": "encrypt", "data": data[0]}, {"name": "decrypt", "data": data[1]}))
-	# coll = db.sql.get_collection("test")
-	# coll.insert_one(
-	# 	{
-	# 		"abc": [1, 2, 3, [4, 5, 6]],
-	# 		"def": "xyz",
-	# 		"hij": {
-	# 			"k": "l",
-	# 			"m": "n"
-	# 		}
-	# 	}
-	# )
-	# print(coll.find())
+	# coll = db.get_collection("MorseConversions")
+	# coll2: Table = db.sql.get_collection("MorseConversions")
+	# data = coll2.find()
+	# [el.pop("id_") for el in data]
+	# coll.insert_many(({"name": "encrypt", "data": data[0]}, {"name": "decrypt", "data": data[1]}))
+	_db = typing.cast(DB, _db)
+	coll = _db.sql.get_collection("test")
+	data = {
+		"somefloat": 1.2,
+		"someint": 1,
+		"somelist": ["a", "b", 42, ["c", 0, None]],
+		"somestring": "xyz",
+		"somedict": {
+			"k": "l",
+			"m": 1
+		}
+	}
+	coll.update(
+		{k: v for k, v in data.items() if not (hasattr(v, "__iter__") and not isinstance(v, str))},
+		{"$set": data},
+		upsert = True
+	)
+	print(coll.find())
+	data["somelist"] = [42, ["c", 0, None]]
+	coll.update(
+		{k: v for k, v in data.items() if not (hasattr(v, "__iter__") and not isinstance(v, str))},
+		{"$set": data},
+		upsert = True
+	)
+	print(coll.find())
 
 
 if __name__ == '__main__':
-	test()
+	main(db)
